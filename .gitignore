@@ -1,0 +1,37 @@
+# --- Секреты: ключи, токены, пароли в git не попадают ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+key.json
+authorized_key.json
+sa-key*.json
+*credentials*.json
+.aws/
+
+# --- Данные и результаты прогонов (хранятся в Object Storage, не в git) ---
+data/
+spark-warehouse/
+metastore_db/
+derby.log
+*.parquet
+*.crc
+
+# --- Задание курса: в файле личные контакты преподавателя ---
+Итоговое задание.pdf
+
+# --- Python ---
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+*.egg-info/
+
+# --- Редакторы и инструменты ---
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

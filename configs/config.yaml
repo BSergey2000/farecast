@@ -1,0 +1,66 @@
+# Конфигурация FareCast. Здесь лежат все пути, бакет, период данных и параметры Spark.
+# Секретов в этом файле нет: ключи доступа передаются через переменные окружения (.env.example).
+
+# Профиль по умолчанию. Переопределяется переменной FARECAST_ENV или аргументом --env.
+env: local
+
+# --- Источник данных: NYC TLC Trip Record Data ---
+source:
+  base_url: https://d37ci6vzurychx.cloudfront.net
+  trips_template: "trip-data/yellow_tripdata_{year}-{month:02d}.parquet"
+  zones_path: misc/taxi_zone_lookup.csv
+
+# --- Период данных (границы включительно, формат ГГГГ-ММ) ---
+period:
+  start: "2022-01"
+  end: "2024-12"
+
+# --- Разбиение по времени для обучения (границы включительно) ---
+split:
+  train_end: "2024-06"
+  test_start: "2024-07"
+
+# --- Yandex Object Storage ---
+storage:
+  bucket: ""                       # имя бакета, заполняется после его создания
+  endpoint: https://storage.yandexcloud.net
+  region: ru-central1
+
+# --- Слои данных: префиксы внутри бакета или локальной папки ---
+layers:
+  raw: raw
+  processed: processed
+  features: features
+  models: models
+
+# --- Запись Parquet ---
+parquet:
+  compression: zstd
+
+# --- Обучение ---
+train:
+  sample_fraction: 1.0             # доля train, на которой учится модель
+  seed: 42
+
+# --- Профили запуска: один код, разные настройки ---
+profiles:
+  # Локальная отладка: PySpark local[*] на сэмпле из двух месяцев.
+  # Между 2023-01 и 2023-02 в исходных файлах меняется схема, сэмпл проверяет и это.
+  local:
+    root: data
+    months: ["2023-01", "2023-02"]
+    spark:
+      master: "local[*]"
+      driver_memory: 4g
+      shuffle_partitions: 8
+
+  # Кластер Yandex Data Processing: полный период, данные в бакете.
+  cluster:
+    root: "s3a://{bucket}"
+    months: all
+    spark:
+      shuffle_partitions: 200
+
+# --- Параметры кластера Data Processing для DAG ---
+# Заполняются на шаге С5 после сверки с документацией: версия образа, классы хостов, подсеть.
+cluster: {}

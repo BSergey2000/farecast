@@ -1,0 +1,42 @@
+[project]
+name = "farecast"
+version = "0.1.0"
+description = "Прогноз стоимости поездок такси Нью-Йорка на больших данных (NYC TLC Trip Records)"
+readme = "README.md"
+# Python 3.11: PySpark 3.5 не поддерживает более новые версии интерпретатора.
+requires-python = ">=3.11,<3.12"
+dependencies = [
+    # Ветка 3.5: версия должна совпадать со Spark на кластере Data Processing
+    "pyspark>=3.5,<3.6",
+    # MLlib в Spark 3.5 рассчитан на numpy 1.x
+    "numpy>=1.26,<2",
+    "pandas>=2.0,<3",
+    "pyarrow>=15",
+    "boto3>=1.34",
+    "pyyaml>=6",
+    "requests>=2.31",
+    "python-dotenv>=1.0",
+    "matplotlib>=3.8",
+]
+
+[dependency-groups]
+dev = [
+    "ruff>=0.8",
+    "pytest>=8",
+]
+
+[tool.uv]
+# Проект не собирается в пакет: скрипты запускаются из корня как `python -m src.<...>`.
+package = false
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+extend-exclude = ["data"]
+
+[tool.ruff.lint]
+# E, W — стиль pycodestyle; F — ошибки pyflakes; I — порядок импортов
+select = ["E", "F", "W", "I"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

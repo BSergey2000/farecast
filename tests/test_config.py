@@ -1,0 +1,94 @@
+"""Проверки чтения конфигурации. Spark для них не нужен."""
+
+import copy
+
+import pytest
+import yaml
+
+from src.common.config import load_config, month_range, parse_month
+
+CONFIG_PATH = "configs/config.yaml"
+
+
+@pytest.fixture(autouse=True)
+def clean_env(monkeypatch):
+    """Профиль не должен зависеть от переменной окружения разработчика."""
+    monkeypatch.delenv("FARECAST_ENV", raising=False)
+
+
+def write_config(tmp_path, change):
+    """Копия рабочего конфига с правкой, применённой функцией change."""
+    with open(CONFIG_PATH, encoding="utf-8") as file:
+        data = copy.deepcopy(yaml.safe_load(file))
+    change(data)
+    path = tmp_path / "config.yaml"
+    path.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
+    return str(path)
+
+
+def test_parse_month():
+    assert parse_month("2023-02") == (2023, 2)
+    with pytest.raises(ValueError):
+        parse_month("2023-13")
+    with pytest.raises(ValueError):
+        parse_month("2023")
+
+
+def test_month_range_full_period():
+    months = month_range("2022-01", "2024-12")
+    assert len(months) == 36
+    assert months[0] == (2022, 1)
+    assert months[12] == (2023, 1)
+    assert months[-1] == (2024, 12)
+    with pytest.raises(ValueError):
+        month_range("2024-02", "2024-01")
+
+
+def test_local_profile():
+    cfg = load_config(CONFIG_PATH, "local")
+    assert cfg.months == [(2023, 1), (2023, 2)]
+    assert cfg.path("raw") == "data/raw"
+    assert cfg.path("models", "metrics.json") == "data/models/metrics.json"
+    assert not cfg.uses_object_storage
+    assert cfg.spark["master"] == "local[*]"
+    assert cfg.train_end == (2024, 6)
+    assert cfg.test_start == (2024, 7)
+
+
+def test_source_urls():
+    cfg = load_config(CONFIG_PATH, "local")
+    assert cfg.trips_url(2023, 1).endswith("/trip-data/yellow_tripdata_2023-01.parquet")
+    assert cfg.zones_url.endswith("/misc/taxi_zone_lookup.csv")
+
+
+def test_cluster_profile_uses_bucket(tmp_path):
+    def set_bucket(data):
+        data["storage"]["bucket"] = "example-bucket"
+
+    cfg = load_config(write_config(tmp_path, set_bucket), "cluster")
+    assert len(cfg.months) == 36
+    assert cfg.uses_object_storage
+    assert cfg.path("processed") == "s3a://example-bucket/processed"
+
+
+def test_cluster_profile_requires_bucket(tmp_path):
+    def clear_bucket(data):
+        data["storage"]["bucket"] = ""
+
+    with pytest.raises(ValueError, match="storage.bucket"):
+        load_config(write_config(tmp_path, clear_bucket), "cluster")
+
+
+def test_env_variable_selects_profile(tmp_path, monkeypatch):
+    def set_bucket(data):
+        data["storage"]["bucket"] = "example-bucket"
+
+    monkeypatch.setenv("FARECAST_ENV", "cluster")
+    assert load_config(write_config(tmp_path, set_bucket)).env == "cluster"
+
+
+def test_unknown_profile_and_layer():
+    with pytest.raises(ValueError, match="Профиль"):
+        load_config(CONFIG_PATH, "staging")
+    with pytest.raises(ValueError, match="слой"):
+        load_config(CONFIG_PATH, "local").path("tmp")

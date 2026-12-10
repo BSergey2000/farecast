@@ -1,0 +1,17 @@
+# Локальный запуск шагов пайплайна в контейнере:
+#   docker compose run --rm spark python -m src.common.spark
+services:
+  spark:
+    build: .
+    working_dir: /app
+    volumes:
+      - .:/app
+      - ivy-cache:/root/.ivy2      # кеш jar-файлов коннектора s3a
+    env_file:
+      - path: .env                 # ключи доступа к Object Storage; файл необязателен
+        required: false
+    environment:
+      FARECAST_ENV: local
+
+volumes:
+  ivy-cache:
