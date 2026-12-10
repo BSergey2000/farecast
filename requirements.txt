@@ -40,7 +40,7 @@ pillow==13.0.0
     # via matplotlib
 py4j==0.10.9.9
     # via pyspark
-pyarrow==26.0.1
+pyarrow==23.0.1
     # via farecast
 pyparsing==3.3.3
     # via matplotlib

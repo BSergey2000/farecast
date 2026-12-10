@@ -28,6 +28,11 @@ DEFAULT_CONFIG_PATH = "configs/config.yaml"
 ENV_VARIABLE = "FARECAST_ENV"
 LAYERS = ("raw", "processed", "features", "models")
 
+# Раскладка слоя raw: месячные файлы, справочник зон и описание загруженного
+RAW_TRIPS_DIR = "trips"
+RAW_ZONES_DIR = "zones"
+RAW_MANIFEST = "manifest.json"
+
 Month = tuple[int, int]  # (год, месяц)
 
 
@@ -115,6 +120,23 @@ class Config:
     def zones_url(self) -> str:
         """Адрес справочника зон на сайте TLC."""
         return f"{self.data['source']['base_url']}/{self.data['source']['zones_path']}"
+
+    def trips_file_name(self, year: int, month: int) -> str:
+        """Имя месячного файла, такое же, как на сайте TLC."""
+        return self.data["source"]["trips_template"].format(year=year, month=month).split("/")[-1]
+
+    @property
+    def zones_file_name(self) -> str:
+        return self.data["source"]["zones_path"].split("/")[-1]
+
+    def raw_trips_path(self, year: int, month: int) -> str:
+        """Полный путь к месячному файлу в слое raw."""
+        return self.path("raw", RAW_TRIPS_DIR, self.trips_file_name(year, month))
+
+    @property
+    def raw_zones_path(self) -> str:
+        """Полный путь к справочнику зон в слое raw."""
+        return self.path("raw", RAW_ZONES_DIR, self.zones_file_name)
 
     # --- Обработка и обучение ---
 
