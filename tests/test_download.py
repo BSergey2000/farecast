@@ -3,6 +3,7 @@
 import io
 import json
 import shutil
+import sys
 from pathlib import Path
 
 import pyarrow as pa
@@ -208,6 +209,25 @@ def test_download_to_bucket(tmp_path, source, monkeypatch):
     source.fetched.clear()
     download.run_download(cfg, cfg.months)
     assert source.fetched == []
+
+
+def test_main_downloads_months_from_argument(monkeypatch, capsys):
+    calls = []
+
+    def fake_run_download(cfg, months, force=False):
+        calls.append((months, force))
+        return {"totals": {"files": 0, "rows": 0, "bytes": 0}, "schema_differences": []}, []
+
+    monkeypatch.setattr(download, "run_download", fake_run_download)
+    monkeypatch.setattr(
+        sys, "argv", ["download", "--env", "local", "--months", "2024-03", "2022-11", "2024-03"]
+    )
+
+    download.main()
+
+    # порядок сохраняется, повторы убираются
+    assert calls == [([(2024, 3), (2022, 11)], False)]
+    assert "месяцев: 2;" in capsys.readouterr().out
 
 
 def test_schema_differences_reports_missing_column():

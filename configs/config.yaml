@@ -32,6 +32,7 @@ layers:
   processed: processed
   features: features
   models: models
+  reports: reports                 # отчёты шагов с цифрами прогонов (JSON)
 
 # --- Запись Parquet ---
 parquet:
@@ -62,5 +63,7 @@ profiles:
       shuffle_partitions: 200
 
 # --- Параметры кластера Data Processing для DAG ---
-# Заполняются на шаге С5 после сверки с документацией: версия образа, классы хостов, подсеть.
-cluster: {}
+# Версия образа задаёт версии Spark и Python на кластере (2.1: Spark 3.3.2, Python 3.8).
+# Классы хостов и подсеть добавляются при настройке запуска в облаке.
+cluster:
+  image_version: "2.1"

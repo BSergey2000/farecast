@@ -50,8 +50,11 @@ from src.common.config import (
     Config,
     Month,
     add_common_args,
+    add_months_arg,
+    format_int,
+    format_month,
     load_config,
-    parse_month,
+    selected_months,
 )
 
 CHUNK_SIZE = 1024 * 1024
@@ -239,10 +242,6 @@ def schema_differences(files: list[dict]) -> list[dict]:
 # --- Основная логика ---
 
 
-def month_label(month: Month) -> str:
-    return f"{month[0]}-{month[1]:02d}"
-
-
 def sync_file(
     session, storage, staging: Path, url: str, key: str, previous: dict | None, force: bool
 ):
@@ -275,7 +274,7 @@ def run_download(cfg: Config, months: list[Month], force: bool = False) -> tuple
         staging = Path(tmp)
 
         for year, month in months:
-            label = month_label((year, month))
+            label = format_month((year, month))
             key = f"{RAW_TRIPS_DIR}/{cfg.trips_file_name(year, month)}"
             try:
                 entry, downloaded = sync_file(
@@ -329,10 +328,6 @@ def run_download(cfg: Config, months: list[Month], force: bool = False) -> tuple
 # --- Вывод ---
 
 
-def format_int(value: int) -> str:
-    return f"{value:,}".replace(",", " ")
-
-
 def format_mb(size: int) -> str:
     return f"{size / 1e6:.1f} МБ"
 
@@ -367,16 +362,14 @@ def print_summary(cfg: Config, manifest: dict) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Загрузка данных NYC TLC в слой raw")
     add_common_args(parser)
-    parser.add_argument(
-        "--months", nargs="+", metavar="ГГГГ-ММ", help="месяцы вместо списка из профиля"
-    )
+    add_months_arg(parser)
     parser.add_argument(
         "--force", action="store_true", help="скачать заново, даже если файл уже есть"
     )
     args = parser.parse_args()
 
     cfg = load_config(args.config, args.env)
-    months = [parse_month(value) for value in args.months] if args.months else cfg.months
+    months = selected_months(args, cfg)
     print(f"Профиль: {cfg.env}; месяцев: {len(months)}; куда: {cfg.path('raw')}")
 
     try:

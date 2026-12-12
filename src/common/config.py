@@ -1,6 +1,7 @@
 """Чтение конфигурации проекта FareCast.
 
 Используемые библиотеки: pyyaml (разбор YAML), python-dotenv (загрузка .env при локальном запуске).
+На кластере python-dotenv не обязателен: файла .env там нет, доступ даёт сервисный аккаунт.
 
 Все скрипты проекта получают настройки одинаково:
 
@@ -19,21 +20,29 @@ from __future__ import annotations
 import argparse
 import os
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Tuple
 
 import yaml
-from dotenv import load_dotenv
+
+try:
+    from dotenv import load_dotenv
+except ImportError:  # на кластере пакета может не быть
+    load_dotenv = None
 
 DEFAULT_CONFIG_PATH = "configs/config.yaml"
 ENV_VARIABLE = "FARECAST_ENV"
-LAYERS = ("raw", "processed", "features", "models")
+LAYERS = ("raw", "processed", "features", "models", "reports")
 
 # Раскладка слоя raw: месячные файлы, справочник зон и описание загруженного
 RAW_TRIPS_DIR = "trips"
 RAW_ZONES_DIR = "zones"
 RAW_MANIFEST = "manifest.json"
 
-Month = tuple[int, int]  # (год, месяц)
+# Раскладка слоя processed: очищенные поездки и справочник зон в Parquet
+PROCESSED_TRIPS_DIR = "trips"
+PROCESSED_ZONES_DIR = "zones"
+
+Month = Tuple[int, int]  # (год, месяц)
 
 
 def parse_month(value: str) -> Month:
@@ -46,6 +55,16 @@ def parse_month(value: str) -> Month:
     if not 1 <= month <= 12:
         raise ValueError(f"Номер месяца вне диапазона 1–12: {value!r}")
     return year, month
+
+
+def format_month(month: Month) -> str:
+    """Преобразует пару (год, месяц) обратно в строку «ГГГГ-ММ»."""
+    return f"{month[0]}-{month[1]:02d}"
+
+
+def format_int(value: int) -> str:
+    """Число с пробелами между разрядами для вывода в консоль: 3 066 766."""
+    return f"{value:,}".replace(",", " ")
 
 
 def month_range(start: str, end: str) -> list[Month]:
@@ -109,7 +128,14 @@ class Config:
         months = self.profile.get("months", "all")
         if months == "all":
             return month_range(self.data["period"]["start"], self.data["period"]["end"])
-        return [parse_month(value) for value in months]
+        if not isinstance(months, list) or not months:
+            raise ValueError(
+                f"В профиле {self.env!r} months должен быть словом all или непустым списком месяцев"
+            )
+        months = [parse_month(value) for value in months]
+        if len(set(months)) != len(months):
+            raise ValueError(f"В профиле {self.env!r} месяцы повторяются")
+        return months
 
     def trips_url(self, year: int, month: int) -> str:
         """Адрес месячного файла поездок на сайте TLC."""
@@ -137,6 +163,27 @@ class Config:
     def raw_zones_path(self) -> str:
         """Полный путь к справочнику зон в слое raw."""
         return self.path("raw", RAW_ZONES_DIR, self.zones_file_name)
+
+    @property
+    def raw_manifest_path(self) -> str:
+        """Описание загруженных файлов, которое ведёт download.py."""
+        return self.path("raw", RAW_MANIFEST)
+
+    # --- Результаты шагов ---
+
+    @property
+    def trips_path(self) -> str:
+        """Очищенные поездки: Parquet с партициями year=/month=."""
+        return self.path("processed", PROCESSED_TRIPS_DIR)
+
+    @property
+    def zones_path(self) -> str:
+        """Справочник зон в Parquet."""
+        return self.path("processed", PROCESSED_ZONES_DIR)
+
+    def report_path(self, step: str) -> str:
+        """Отчёт шага с цифрами прогона: cfg.report_path("ingest") -> reports/ingest.json."""
+        return self.path("reports", f"{step}.json")
 
     # --- Обработка и обучение ---
 
@@ -172,7 +219,8 @@ def load_config(path: str = DEFAULT_CONFIG_PATH, env: str | None = None) -> Conf
     ключ env в файле конфигурации.
     """
     # Локально подхватываем .env с ключами доступа. Уже заданные переменные не перезаписываются.
-    load_dotenv()
+    if load_dotenv is not None:
+        load_dotenv()
 
     with open(path, encoding="utf-8") as file:
         data = yaml.safe_load(file)
@@ -200,3 +248,31 @@ def add_common_args(parser: argparse.ArgumentParser) -> argparse.ArgumentParser:
         help=f"профиль запуска (local или cluster); по умолчанию — переменная {ENV_VARIABLE}",
     )
     return parser
+
+
+def month_argument(value: str) -> Month:
+    """Месяц из командной строки. Ошибку формата argparse покажет одной строкой."""
+    try:
+        return parse_month(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(str(error))
+
+
+def add_months_arg(parser: argparse.ArgumentParser) -> argparse.ArgumentParser:
+    """Добавляет аргумент --months: обработать указанные месяцы вместо списка из профиля."""
+    parser.add_argument(
+        "--months",
+        nargs="+",
+        action="extend",  # аргумент можно указать несколько раз: списки складываются
+        type=month_argument,
+        metavar="ГГГГ-ММ",
+        help="месяцы вместо списка из профиля",
+    )
+    return parser
+
+
+def selected_months(args: argparse.Namespace, cfg: Config) -> list[Month]:
+    """Месяцы из аргумента --months (повторы убираются) или из профиля."""
+    if args.months:
+        return list(dict.fromkeys(args.months))
+    return cfg.months

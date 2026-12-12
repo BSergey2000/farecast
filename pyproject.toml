@@ -3,21 +3,20 @@ name = "farecast"
 version = "0.1.0"
 description = "Прогноз стоимости поездок такси Нью-Йорка на больших данных (NYC TLC Trip Records)"
 readme = "README.md"
-# Python 3.11: PySpark 3.5 не поддерживает более новые версии интерпретатора.
-requires-python = ">=3.11,<3.12"
+# Версии Python и Spark взяты из образа Yandex Data Processing 2.1 (Spark 3.3.2, Python 3.8):
+# локально код работает на тех же версиях, что и на кластере.
+requires-python = ">=3.8,<3.9"
 dependencies = [
-    # Ветка 3.5: версия должна совпадать со Spark на кластере Data Processing
-    "pyspark>=3.5,<3.6",
-    # MLlib в Spark 3.5 рассчитан на numpy 1.x
-    "numpy>=1.26,<2",
-    "pandas>=2.0,<3",
-    # более новые версии pyarrow требуют numpy 2
-    "pyarrow>=15,<24",
+    "pyspark==3.3.2",
+    "numpy>=1.22",
+    # PySpark 3.3 не работает с pandas 2
+    "pandas>=1.5,<2",
+    "pyarrow>=14,<15",
     "boto3>=1.36",
     "pyyaml>=6",
     "requests>=2.31",
     "python-dotenv>=1.0",
-    "matplotlib>=3.8",
+    "matplotlib>=3.7",
 ]
 
 [dependency-groups]
@@ -32,7 +31,7 @@ package = false
 
 [tool.ruff]
 line-length = 100
-target-version = "py311"
+target-version = "py38"
 extend-exclude = ["data"]
 
 [tool.ruff.lint]

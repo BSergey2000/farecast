@@ -1,6 +1,6 @@
-# Окружение для локальных прогонов Spark: Python 3.11, Java 17, зависимости из uv.lock.
+# Окружение для локальных прогонов Spark: Python 3.8, Java 17, зависимости из uv.lock.
 # Нужен, потому что Spark на Windows без winutils не умеет записывать файлы.
-FROM python:3.11-slim-bookworm
+FROM python:3.8-slim-bookworm
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends openjdk-17-jre-headless procps \

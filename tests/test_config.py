@@ -1,11 +1,18 @@
 """Проверки чтения конфигурации. Spark для них не нужен."""
 
+import argparse
 import copy
 
 import pytest
 import yaml
 
-from src.common.config import load_config, month_range, parse_month
+from src.common.config import (
+    add_months_arg,
+    load_config,
+    month_range,
+    parse_month,
+    selected_months,
+)
 
 CONFIG_PATH = "configs/config.yaml"
 
@@ -85,6 +92,37 @@ def test_env_variable_selects_profile(tmp_path, monkeypatch):
 
     monkeypatch.setenv("FARECAST_ENV", "cluster")
     assert load_config(write_config(tmp_path, set_bucket)).env == "cluster"
+
+
+def test_profile_months_must_be_given_once(tmp_path):
+    def set_months(months):
+        def change(data):
+            data["profiles"]["local"]["months"] = months
+
+        return write_config(tmp_path, change)
+
+    # пустой список, «months:» без значения и один месяц строкой вместо списка
+    for months in ([], None, "2023-01"):
+        with pytest.raises(ValueError, match="непустым списком месяцев"):
+            load_config(set_months(months), "local")
+    with pytest.raises(ValueError, match="повторяются"):
+        load_config(set_months(["2023-01", "2023-02", "2023-01"]), "local")
+
+
+def test_months_argument_replaces_profile_months():
+    cfg = load_config(CONFIG_PATH, "local")
+    parser = add_months_arg(argparse.ArgumentParser())
+
+    assert selected_months(parser.parse_args([]), cfg) == cfg.months
+    # порядок сохраняется, повторы убираются
+    args = parser.parse_args(["--months", "2024-03", "2022-11", "2024-03"])
+    assert selected_months(args, cfg) == [(2024, 3), (2022, 11)]
+    # аргумент, указанный дважды, не теряет первый список
+    args = parser.parse_args(["--months", "2023-01", "--months", "2023-02"])
+    assert selected_months(args, cfg) == [(2023, 1), (2023, 2)]
+
+    with pytest.raises(SystemExit):
+        parser.parse_args(["--months", "2024-3х"])
 
 
 def test_unknown_profile_and_layer():
