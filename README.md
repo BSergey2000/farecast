@@ -20,8 +20,8 @@
 
 Источник — открытые данные [NYC Taxi & Limousine Commission](https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page),
 поездки жёлтого такси. На сайте TLC они лежат месячными файлами Parquet. Мы берём 36 файлов
-за 2022–2024 годы и справочник зон `taxi_zone_lookup.csv` на 265 зон. Файлы скачивает скрипт
-и сразу кладёт в бакет, вручную ничего не загружается.
+за 2022–2024 годы и справочник зон `taxi_zone_lookup.csv` на 265 зон. Файлы скачивает скрипт:
+в папку `data/raw` или, с профилем `cluster`, сразу в бакет; вручную ничего не загружается.
 
 | Год | Поездок | Размер, Parquet |
 |---|---:|---:|
@@ -61,8 +61,8 @@
 в несколько раз больше. На одной машине это уже неудобно, а обучение бустинга на таком объёме
 тем более. Spark читает данные по частям и обрабатывает их параллельно на узлах кластера,
 работает с партиционированным Parquet прямо в Object Storage, а MLlib обучает модель там же,
-где лежат данные. Ещё один плюс: один и тот же код запускается локально на двух месяцах
-и на кластере на всём объёме, меняется только профиль в конфиге.
+где лежат данные. Ещё один плюс: один и тот же код работает на двух месяцах и на всём
+объёме, на своей машине или на кластере, меняется только профиль в конфиге.
 
 ## Архитектура
 
@@ -113,6 +113,14 @@ flowchart LR
 шаг упал. Порядок задач в DAG: `create_cluster` → `etl` → `features` → `train` → `evaluate` →
 `delete_cluster`.
 
+Так задумано и подготовлено, но на кластере пайплайн не запускался: ролей в облаке курса
+к сроку сдачи не выдали. Все вычисления шли на одном узле, на своём компьютере в Docker,
+на двух месяцах — ещё и из локального Airflow (DAG `farecast_local`), а результаты выгружены в бакет
+`farecast-tlc-2026` в нашем облаке. Подробнее — в разделе 4 отчёта.
+
+Бакет открыт на чтение. Метрики моделей: https://storage.yandexcloud.net/farecast-tlc-2026/models/metrics.json, графики —
+в `models/plots/`, ссылки на все артефакты — в разделе 5 отчёта.
+
 Модель — `GBTRegressor` из Spark MLlib, для сравнения обучаем линейную регрессию. Проверяем
 по времени: обучение на данных по июнь 2024 года, тест на второй половине 2024 года. Ещё одна
 точка отсчёта — прогноз средней стоимостью поездок по тому же маршруту в месяцах обучения.
@@ -120,7 +128,9 @@ flowchart LR
 ## Стек
 
 - PySpark 3.3.2, Spark MLlib, Python 3.8 — те же версии, что в образе Data Processing 2.1
-- Yandex Object Storage, Yandex Data Processing, Managed Service for Apache Airflow, Yandex DataSphere
+- Yandex Object Storage и Yandex DataSphere
+- Apache Airflow 2.10 локально, в Docker
+- для запуска на кластере: Yandex Data Processing и Managed Service for Apache Airflow
 - uv, ruff, pytest, Docker
 
 ## Структура репозитория
@@ -140,13 +150,15 @@ farecast/
 │   ├── features/build_features.py  признаки и средние стоимости по маршрутам
 │   ├── train/train.py        обучение GBT и линейной регрессии
 │   ├── train/evaluate.py     метрики на тестовых месяцах и графики
-│   ├── job.py                точка входа заданий на кластере: несколько шагов в одной сессии
-│   └── deploy.py             выкладка кода и конфига в бакет
-├── dags/farecast_pipeline.py DAG для Managed Airflow
+│   ├── job.py                точка входа заданий: несколько шагов в одной сессии Spark
+│   ├── deploy.py             выкладка кода и конфига в бакет для кластера
+│   └── publish.py            выгрузка локальных результатов в бакет
+├── dags/farecast_pipeline.py DAG для Managed Airflow и Data Processing
+├── dags/farecast_local.py    тот же пайплайн в локальном Airflow, на одной машине
 ├── notebooks/eda.ipynb       анализ данных: локально по папке data/, в DataSphere по бакету
 ├── tests/                    тесты
 ├── docs/                     отчёт и скриншоты
-├── Dockerfile, compose.yaml  окружение для локального запуска Spark
+├── Dockerfile, compose.yaml  окружение для локального запуска Spark и Airflow
 ├── pyproject.toml, uv.lock   зависимости
 ├── requirements.txt          те же зависимости списком
 └── .env.example              какие переменные окружения нужны
@@ -162,7 +174,7 @@ Python и Spark взяты из образа Data Processing 2.1, чтобы л�
 git clone https://github.com/BSergey2000/farecast.git
 cd farecast
 uv sync
-docker compose build
+docker compose build spark
 ```
 
 Проверить, что всё работает:
@@ -335,6 +347,76 @@ docker compose run --rm spark python -m src.job --env local_full   --steps inges
 docker compose run --rm spark python -m src.job --steps ingest transform features train evaluate
 ```
 
+### Локальный Airflow
+
+Тот же пайплайн можно запустить из Airflow на своей машине. Airflow 2.10 работает в контейнере
+вместе со Spark и кодом проекта, база и логи задач хранятся в томе `airflow-home`.
+
+```bash
+docker compose build airflow
+docker compose up -d airflow
+```
+
+Примерно через минуту интерфейс открывается на http://localhost:8080. Пользователь `admin`,
+пароль Airflow создаёт при первом запуске:
+
+```bash
+docker compose exec airflow cat /opt/airflow/standalone_admin_password.txt
+```
+
+В списке два DAG. `farecast_local` выполняет пайплайн на этой машине:
+`download` → `etl` (ingest и transform) → `features` → `train` → `evaluate`. Задача `download`
+запускает `python -m src.etl.download`, остальные — `python -m src.job` с нужными шагами.
+`farecast_pipeline` — DAG для облака: здесь его граф можно посмотреть, но запустить без
+Data Processing нельзя.
+
+Профиль задаётся параметром `env` при запуске: `local_dag` (по умолчанию) — два месяца в папке
+`data/dag`, прогон занимает несколько минут и не трогает результаты за весь период в `data/`;
+`local_full` — весь период в `data/`. Его мы в Airflow не запускали: без Airflow эти шаги идут
+около получаса и требуют не меньше 6 ГБ памяти Docker, а сам Airflow занимает ещё около 0,9 ГБ.
+Запустить можно кнопкой Trigger в интерфейсе или командой:
+
+```bash
+docker compose exec airflow airflow dags trigger farecast_local
+```
+
+Ожидаемый результат: все пять задач в состоянии success, в `data/dag/reports/` пять отчётов
+со статусом `ok`. Остановить Airflow — `docker compose down`, история прогонов сохранится.
+
+![Прогон farecast_local в локальном Airflow](docs/screenshots/airflow_local_graph.png)
+
+Оба DAG проверяются тестами в этом же контейнере, ожидаемый результат — `11 passed`:
+
+```bash
+docker compose run --rm airflow /opt/airflow-venv/bin/python -m pytest -q -p no:cacheprovider \
+    tests/test_dag_local.py tests/test_dag.py
+```
+
+### Результаты в бакете
+
+Если пайплайн считался на своей машине, результаты выгружаются в бакет скриптом `src/publish.py`.
+Выгружается папка профиля: `data/` у `local` и `local_full`, `data/dag` у `local_dag`; профиль,
+как и у остальных скриптов, задаётся `--env` или `FARECAST_ENV`. Слои попадают в бакет с той же
+раскладкой, что при запуске на кластере: `raw/`,
+`processed/`, `features/`, `models/`, `reports/`. Ноутбук в DataSphere читает оттуда `processed`
+и `reports`. Нужны имя бакета в `storage.bucket` и ключ сервисного аккаунта в `.env`.
+
+```bash
+uv run python -m src.publish --dry-run
+uv run python -m src.publish
+```
+
+Первая команда показывает, сколько файлов и мегабайт будет загружено, и заодно проверяет доступ
+к бакету. Повторный запуск загружает только изменившиеся файлы: они сравниваются с бакетом
+по содержимому, через ETag. Служебные файлы Spark (`_SUCCESS`, `.crc`) не выгружаются. Если
+в бакете остались файлы,
+которых нет локально (части Parquet от прежнего прогона), скрипт их показывает, а с ключом
+`--delete-extra` удаляет.
+
+Так выглядит бакет после выгрузки результатов за весь период:
+
+![Структура бакета](docs/screenshots/bucket_structure.png)
+
 ### Запуск на кластере
 
 Порядок задач в DAG `farecast_pipeline`: `create_cluster` → `etl` (ingest и transform) →
@@ -372,18 +454,21 @@ docker run --rm -v "$(pwd):/app:ro" -w /app python:3.12-slim sh -c "pip install 
 ### Настройки
 
 Пути, имя бакета, период данных, пороги очистки, параметры моделей и Spark лежат
-в `configs/config.yaml`. В нём три профиля: `local` работает с папкой `data/` и двумя месяцами
-(январь и февраль 2023 года), `local_full` — с той же папкой и всем периодом, `cluster` —
-с бакетом и всем периодом. Профиль выбирается аргументом `--env` или переменной `FARECAST_ENV`.
+в `configs/config.yaml`. В нём четыре профиля: `local` работает с папкой `data/` и двумя
+месяцами (январь и февраль 2023 года), `local_full` — с той же папкой и всем периодом,
+`local_dag` — с теми же двумя месяцами, что `local`, но в папке `data/dag`, для прогона DAG
+в локальном Airflow, `cluster` — с бакетом и всем периодом. Профиль выбирается аргументом
+`--env` или переменной `FARECAST_ENV`.
 
 Профиль может переопределить разбиение на обучение и тест и параметры обучения. В `local`
 обучение идёт на январе, тест на феврале, модели учатся на пятой части поездок и с меньшим
 числом деревьев. В `cluster` модели учатся на десятой части месяцев обучения, около 9 млн
 поездок.
 
-Имя бакета вписывается в `storage.bucket`. Пока оно пустое, запуск с профилем `cluster`
-останавливается с ошибкой. Ключей и паролей в репозитории нет: для доступа к бакету скопируйте
-`.env.example` в `.env` и впишите туда ключ сервисного аккаунта. Файл `.env` в git не попадает.
+Имя бакета задаётся в `storage.bucket`, сейчас там `farecast-tlc-2026`; в другом облаке нужно
+вписать свой бакет. Если имя пустое, запуск с профилем `cluster` останавливается с ошибкой.
+Ключей и паролей в репозитории нет: для доступа к бакету скопируйте `.env.example` в `.env`
+и впишите туда ключ сервисного аккаунта. Файл `.env` в git не попадает.
 
 ### Перед коммитом
 
@@ -403,7 +488,10 @@ uv run ruff check .
 - [x] признаки
 - [x] обучение и оценка модели, проверено на двух месяцах и на всём периоде локально
 - [x] DAG для Airflow, проверен в Airflow 2.11 и 3.1 без облака
-- [ ] загрузка всего периода в Object Storage
+- [x] локальный Airflow: тот же пайплайн на одной машине
+- [x] скрипт выгрузки локальных результатов в бакет
+- [x] результаты за весь период в Object Storage, бакет `farecast-tlc-2026`
 - [ ] прогон DAG на кластере
 - [x] ноутбук с анализом данных, выполнен локально на всём периоде
-- [ ] ноутбук в DataSphere, витрина и дашборд
+- [x] ноутбук в DataSphere, данные из бакета
+- [ ] витрина и дашборд
