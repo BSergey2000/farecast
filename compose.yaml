@@ -2,7 +2,9 @@
 #   docker compose run --rm spark python -m src.common.spark
 services:
   spark:
-    build: .
+    build:
+      context: .
+      target: spark
     working_dir: /app
     volumes:
       - .:/app
@@ -13,5 +15,28 @@ services:
     environment:
       FARECAST_ENV: local
 
+  # Локальный Airflow на одной машине: http://localhost:8080, DAG farecast_local.
+  #   docker compose up -d airflow
+  airflow:
+    build:
+      context: .
+      target: airflow
+    working_dir: /app
+    volumes:
+      - .:/app
+      - ivy-cache:/root/.ivy2
+      - airflow-home:/opt/airflow  # база Airflow и логи задач переживают перезапуск
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      AIRFLOW__CORE__DAGS_FOLDER: /app/dags
+      AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+      AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "False"  # расписания нет, DAG запускают вручную
+      AIRFLOW__WEBSERVER__WORKERS: "2"                    # память остаётся Spark
+    ports:
+      - "127.0.0.1:8080:8080"
+
 volumes:
   ivy-cache:
+  airflow-home:

@@ -29,7 +29,7 @@ cleaning:
 
 # --- Yandex Object Storage ---
 storage:
-  bucket: ""                       # имя бакета, заполняется после его создания
+  bucket: farecast-tlc-2026        # имя бакета в Object Storage
   endpoint: https://storage.yandexcloud.net
   region: ru-central1
 
@@ -66,7 +66,7 @@ train:
 profiles:
   # Локальная отладка: PySpark local[*] на сэмпле из двух месяцев.
   # Между 2023-01 и 2023-02 в исходных файлах меняется схема, сэмпл проверяет и это.
-  local:
+  local: &local
     root: data
     months: ["2023-01", "2023-02"]
     split:                         # обучение на январе, проверка на феврале
@@ -83,6 +83,12 @@ profiles:
       master: "local[*]"
       driver_memory: 4g
       shuffle_partitions: 8
+
+  # Прогон DAG farecast_local в локальном Airflow: тот же сэмпл, что у local, но в своей
+  # папке, чтобы не затереть результаты local_full в data/.
+  local_dag:
+    <<: *local
+    root: data/dag
 
   # Весь период на своей машине: проверка шагов перед запуском на кластере. Разбиение и
   # параметры обучения как на кластере. Памяти Docker нужно не меньше 6 ГБ: с 12 потоками

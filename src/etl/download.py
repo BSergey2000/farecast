@@ -144,6 +144,9 @@ def s3_client(cfg: Config):
         config=BotoConfig(
             request_checksum_calculation="when_required",
             response_checksum_validation="when_required",
+            # Соединение иногда рвётся посреди загрузки части файла. По умолчанию boto3
+            # повторяет запрос 5 раз, на долгой выгрузке этого бывало мало.
+            retries={"mode": "standard", "max_attempts": 10},
         ),
     )
 

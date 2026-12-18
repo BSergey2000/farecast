@@ -175,3 +175,12 @@ def test_local_full_profile_matches_cluster_split():
     assert full.train_sample_fraction == 0.1
     assert full.train["gbt"]["max_iter"] == 50
     assert not full.uses_object_storage
+
+
+def test_local_dag_profile_is_local_sample_in_own_folder():
+    """Прогон DAG в локальном Airflow: сэмпл и настройки как у local, но не в data/."""
+    local = load_config(CONFIG_PATH, "local")
+    dag = load_config(CONFIG_PATH, "local_dag")
+    assert dag.root == "data/dag" and local.root == "data"
+    assert dag.months == local.months and dag.split == local.split
+    assert dag.train == local.train and dag.spark == local.spark

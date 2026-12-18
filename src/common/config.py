@@ -14,8 +14,8 @@ Data Processing 2.1 не указан.
     args = parser.parse_args()
     cfg = load_config(args.config, args.env)
 
-Один и тот же код работает локально и на кластере: меняется только профиль (local, local_full
-или cluster).
+Один и тот же код работает локально и на кластере: меняется только профиль (local, local_dag,
+local_full или cluster).
 """
 
 from __future__ import annotations
@@ -310,7 +310,8 @@ def add_common_args(parser: argparse.ArgumentParser) -> argparse.ArgumentParser:
     parser.add_argument(
         "--env",
         default=None,
-        help=f"профиль запуска: local, local_full или cluster; по умолчанию — {ENV_VARIABLE}",
+        help="профиль запуска: local, local_dag, local_full или cluster; "
+        f"по умолчанию — {ENV_VARIABLE}",
     )
     return parser
 
