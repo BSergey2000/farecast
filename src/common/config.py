@@ -1,7 +1,9 @@
 """Чтение конфигурации проекта FareCast.
 
 Используемые библиотеки: pyyaml (разбор YAML), python-dotenv (загрузка .env при локальном запуске).
-На кластере python-dotenv не обязателен: файла .env там нет, доступ даёт сервисный аккаунт.
+На кластере обе библиотеки не обязательны: файла .env там нет, доступ даёт сервисный аккаунт, а
+конфиг выкладывается в бакет в JSON (src/deploy.py), потому что PyYAML в списке пакетов образа
+Data Processing 2.1 не указан.
 
 Все скрипты проекта получают настройки одинаково:
 
@@ -12,17 +14,22 @@
     args = parser.parse_args()
     cfg = load_config(args.config, args.env)
 
-Один и тот же код работает локально и на кластере: меняется только профиль (local или cluster).
+Один и тот же код работает локально и на кластере: меняется только профиль (local, local_full
+или cluster).
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import os
 from dataclasses import dataclass
 from typing import Any, Tuple
 
-import yaml
+try:
+    import yaml
+except ImportError:  # на кластере пакета может не быть: там конфиг в JSON
+    yaml = None
 
 try:
     from dotenv import load_dotenv
@@ -41,6 +48,10 @@ RAW_MANIFEST = "manifest.json"
 # Раскладка слоя processed: очищенные поездки и справочник зон в Parquet
 PROCESSED_TRIPS_DIR = "trips"
 PROCESSED_ZONES_DIR = "zones"
+
+# Раскладка слоя features: признаки поездок и средние стоимости по маршрутам и зонам
+FEATURES_TRIPS_DIR = "trips"
+ENCODINGS_DIR = "encodings"
 
 Month = Tuple[int, int]  # (год, месяц)
 
@@ -181,6 +192,19 @@ class Config:
         """Справочник зон в Parquet."""
         return self.path("processed", PROCESSED_ZONES_DIR)
 
+    @property
+    def features_path(self) -> str:
+        """Признаки и целевая переменная: Parquet с партициями year=/month=."""
+        return self.path("features", FEATURES_TRIPS_DIR)
+
+    def encoding_path(self, name: str) -> str:
+        """Средняя стоимость по маршруту или зоне, посчитанная по месяцам обучения."""
+        return self.path("features", ENCODINGS_DIR, name)
+
+    def model_path(self, name: str) -> str:
+        """Сохранённая модель (PipelineModel Spark ML)."""
+        return self.path("models", name)
+
     def report_path(self, step: str) -> str:
         """Отчёт шага с цифрами прогона: cfg.report_path("ingest") -> reports/ingest.json."""
         return self.path("reports", f"{step}.json")
@@ -196,46 +220,87 @@ class Config:
         return self.data["parquet"]["compression"]
 
     @property
+    def split(self) -> dict[str, str]:
+        """Граница обучения и теста. Профиль может задать свою: локальный сэмпл короче периода."""
+        return {**self.data["split"], **(self.profile.get("split") or {})}
+
+    @property
     def train_end(self) -> Month:
-        return parse_month(self.data["split"]["train_end"])
+        """Последний месяц обучения."""
+        return parse_month(self.split["train_end"])
 
     @property
     def test_start(self) -> Month:
-        return parse_month(self.data["split"]["test_start"])
+        """Первый месяц теста."""
+        return parse_month(self.split["test_start"])
+
+    @property
+    def cleaning(self) -> dict[str, Any]:
+        """Пороги правил очистки."""
+        return self.data["cleaning"]
+
+    @property
+    def train(self) -> dict[str, Any]:
+        """Параметры обучения. Профиль может переопределить любой из них."""
+        return {**self.data["train"], **(self.profile.get("train") or {})}
 
     @property
     def train_sample_fraction(self) -> float:
-        return float(self.data["train"]["sample_fraction"])
+        return float(self.train["sample_fraction"])
 
     @property
     def seed(self) -> int:
-        return int(self.data["train"]["seed"])
+        return int(self.train["seed"])
+
+
+def parse_config(text: str, source: str) -> dict[str, Any]:
+    """Разбирает текст конфига: JSON для файлов .json, иначе YAML."""
+    if source.endswith(".json"):
+        data = json.loads(text)
+    elif yaml is None:
+        raise ValueError(
+            f"Для чтения {source} нужен пакет pyyaml; на кластере конфиг читается из JSON"
+        )
+    else:
+        data = yaml.safe_load(text)
+    if not isinstance(data, dict):
+        raise ValueError(f"В {source} нет настроек: ожидался словарь верхнего уровня")
+    return data
 
 
 def load_config(path: str = DEFAULT_CONFIG_PATH, env: str | None = None) -> Config:
-    """Читает YAML-конфиг и выбирает профиль запуска.
+    """Читает конфиг из файла (YAML или JSON) и выбирает профиль запуска.
 
     Профиль берётся по убыванию приоритета: аргумент env, переменная окружения FARECAST_ENV,
     ключ env в файле конфигурации.
     """
+    with open(path, encoding="utf-8") as file:
+        return config_from_text(file.read(), path, env)
+
+
+def config_from_text(text: str, source: str, env: str | None = None) -> Config:
+    """Конфиг из уже прочитанного текста: так его получает задание на кластере из бакета."""
     # Локально подхватываем .env с ключами доступа. Уже заданные переменные не перезаписываются.
     if load_dotenv is not None:
         load_dotenv()
 
-    with open(path, encoding="utf-8") as file:
-        data = yaml.safe_load(file)
-
+    data = parse_config(text, source)
     env = env or os.environ.get(ENV_VARIABLE) or data.get("env", "local")
     profiles = data.get("profiles", {})
     if env not in profiles:
-        raise ValueError(f"Профиль {env!r} не найден в {path}, доступны: {', '.join(profiles)}")
+        raise ValueError(f"Профиль {env!r} не найден в {source}, доступны: {', '.join(profiles)}")
 
     cfg = Config(env=env, data=data)
     if "{bucket}" in str(cfg.profile["root"]) and not cfg.bucket:
-        raise ValueError(f"Для профиля {env!r} нужно указать storage.bucket в {path}")
+        raise ValueError(f"Для профиля {env!r} нужно указать storage.bucket в {source}")
     # Ранняя проверка периода и списка месяцев: ошибка в конфиге видна до запуска Spark.
     month_range(data["period"]["start"], data["period"]["end"])
     cfg.months
+    if cfg.train_end >= cfg.test_start:
+        raise ValueError(
+            f"В профиле {env!r} тест должен начинаться после обучения: "
+            f"train_end {cfg.split['train_end']}, test_start {cfg.split['test_start']}"
+        )
     return cfg
 
 
@@ -245,7 +310,7 @@ def add_common_args(parser: argparse.ArgumentParser) -> argparse.ArgumentParser:
     parser.add_argument(
         "--env",
         default=None,
-        help=f"профиль запуска (local или cluster); по умолчанию — переменная {ENV_VARIABLE}",
+        help=f"профиль запуска: local, local_full или cluster; по умолчанию — {ENV_VARIABLE}",
     )
     return parser
 

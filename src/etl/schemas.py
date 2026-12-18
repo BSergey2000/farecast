@@ -139,6 +139,22 @@ ZONES_SCHEMA = StructType(
 )
 
 
+# Очищенные поездки в слое processed: единая схема, длительность поездки и названия зон.
+# Длительность нужна для анализа, в признаки модели она не входит: при заказе она неизвестна.
+ZONE_NAME_COLUMNS = ("borough", "zone", "service_zone")
+
+PROCESSED_TRIPS_SCHEMA = StructType(
+    [field for field in TRIPS_SCHEMA.fields if field.name not in PERIOD_COLUMNS]
+    + [StructField("duration_minutes", DoubleType())]
+    + [
+        StructField(f"{side}_{name}", StringType())
+        for side in ("pickup", "dropoff")
+        for name in ZONE_NAME_COLUMNS
+    ]
+    + [field for field in TRIPS_SCHEMA.fields if field.name in PERIOD_COLUMNS]
+)
+
+
 def unified_name(source_name: str) -> str:
     """Имя колонки исходного файла в единой схеме."""
     return RENAMES.get(source_name, source_name)

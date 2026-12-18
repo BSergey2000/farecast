@@ -16,9 +16,16 @@ period:
   end: "2024-12"
 
 # --- Разбиение по времени для обучения (границы включительно) ---
+# Профиль может задать свои границы: в локальном сэмпле нет месяцев второй половины 2024 года.
 split:
   train_end: "2024-06"
   test_start: "2024-07"
+
+# --- Очистка поездок ---
+cleaning:
+  min_duration_seconds: 60         # поездка короче минуты считается сбоем записи
+  max_speed_mph: 80                # средняя скорость выше этой в городе невозможна
+  upper_quantile: 0.999            # выбросы: выше этого квантиля по месяцам обучения
 
 # --- Yandex Object Storage ---
 storage:
@@ -38,10 +45,22 @@ layers:
 parquet:
   compression: zstd
 
+# --- Признаки ---
+features:
+  smoothing: 20                    # сглаживание средней стоимости редких маршрутов и зон
+
 # --- Обучение ---
+# Профиль может переопределить любой параметр (раздел train внутри профиля).
 train:
-  sample_fraction: 1.0             # доля train, на которой учится модель
+  sample_fraction: 1.0             # доля месяцев обучения, на которой учатся модели
   seed: 42
+  gbt:
+    max_iter: 50
+    max_depth: 6
+    max_bins: 64
+    step_size: 0.1
+  linear:
+    reg_param: 0.0
 
 # --- Профили запуска: один код, разные настройки ---
 profiles:
@@ -50,20 +69,42 @@ profiles:
   local:
     root: data
     months: ["2023-01", "2023-02"]
+    split:                         # обучение на январе, проверка на феврале
+      train_end: "2023-01"
+      test_start: "2023-02"
+    train:                         # на ноутбуке модель учится быстрее, чем на всём январе
+      sample_fraction: 0.2
+      gbt:
+        max_iter: 20
+        max_depth: 5
+        max_bins: 64
+        step_size: 0.1
     spark:
       master: "local[*]"
       driver_memory: 4g
       shuffle_partitions: 8
 
+  # Весь период на своей машине: проверка шагов перед запуском на кластере. Разбиение и
+  # параметры обучения как на кластере. Памяти Docker нужно не меньше 6 ГБ: с 12 потоками
+  # и 4 ГБ заполнение кеша на всём периоде не помещается в память.
+  local_full:
+    root: data
+    months: all
+    train:
+      sample_fraction: 0.1
+    spark:
+      master: "local[6]"
+      driver_memory: 5g
+      shuffle_partitions: 48
+
   # Кластер Yandex Data Processing: полный период, данные в бакете.
   cluster:
     root: "s3a://{bucket}"
     months: all
+    train:                         # десятая часть месяцев обучения: около 9 млн поездок
+      sample_fraction: 0.1
     spark:
       shuffle_partitions: 200
 
-# --- Параметры кластера Data Processing для DAG ---
-# Версия образа задаёт версии Spark и Python на кластере (2.1: Spark 3.3.2, Python 3.8).
-# Классы хостов и подсеть добавляются при настройке запуска в облаке.
-cluster:
-  image_version: "2.1"
+# Параметры кластера Data Processing (образ, классы хостов) заданы в dags/farecast_pipeline.py:
+# DAG работает в Airflow и этот файл не читает.

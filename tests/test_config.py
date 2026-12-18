@@ -58,8 +58,22 @@ def test_local_profile():
     assert cfg.path("models", "metrics.json") == "data/models/metrics.json"
     assert not cfg.uses_object_storage
     assert cfg.spark["master"] == "local[*]"
-    assert cfg.train_end == (2024, 6)
-    assert cfg.test_start == (2024, 7)
+    # в сэмпле нет второй половины 2024 года, поэтому граница своя
+    assert (cfg.train_end, cfg.test_start) == ((2023, 1), (2023, 2))
+
+
+def test_split_comes_from_profile_or_period(tmp_path):
+    def set_bucket(data):
+        data["storage"]["bucket"] = "example-bucket"
+
+    cfg = load_config(write_config(tmp_path, set_bucket), "cluster")
+    assert (cfg.train_end, cfg.test_start) == ((2024, 6), (2024, 7))
+
+    def overlap(data):
+        data["profiles"]["local"]["split"] = {"train_end": "2023-02", "test_start": "2023-02"}
+
+    with pytest.raises(ValueError, match="тест должен начинаться после обучения"):
+        load_config(write_config(tmp_path, overlap), "local")
 
 
 def test_source_urls():
@@ -130,3 +144,34 @@ def test_unknown_profile_and_layer():
         load_config(CONFIG_PATH, "staging")
     with pytest.raises(ValueError, match="слой"):
         load_config(CONFIG_PATH, "local").path("tmp")
+
+
+def test_json_config_matches_yaml(tmp_path, monkeypatch):
+    """На кластер конфиг уходит в JSON: читается так же, даже если PyYAML не установлен."""
+    import json
+
+    from src.common import config
+
+    data = load_config(CONFIG_PATH, "local").data
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+    monkeypatch.setattr(config, "yaml", None)
+    cfg = load_config(str(path), "local")
+    assert cfg.data == data and cfg.months == [(2023, 1), (2023, 2)]
+    with pytest.raises(ValueError, match="нужен пакет pyyaml"):
+        load_config(CONFIG_PATH, "local")
+
+    path.write_text("[1, 2]", encoding="utf-8")
+    with pytest.raises(ValueError, match="нет настроек"):
+        load_config(str(path), "local")
+
+
+def test_local_full_profile_matches_cluster_split():
+    """Весь период на своей машине: те же месяцы, разбиение и доля обучения, что на кластере."""
+    full = load_config(CONFIG_PATH, "local_full")
+    assert len(full.months) == 36 and full.root == "data"
+    assert (full.train_end, full.test_start) == ((2024, 6), (2024, 7))
+    assert full.train_sample_fraction == 0.1
+    assert full.train["gbt"]["max_iter"] == 50
+    assert not full.uses_object_storage

@@ -133,12 +133,9 @@ class ObjectStorage:
         return None  # системная временная папка
 
 
-def make_storage(cfg: Config) -> LocalStorage | ObjectStorage:
-    """Выбирает хранилище по профилю: локальная папка или бакет."""
-    if not cfg.uses_object_storage:
-        return LocalStorage(cfg.path("raw"))
-
-    client = boto3.client(
+def s3_client(cfg: Config):
+    """Клиент Object Storage. Ключи boto3 берёт из AWS_ACCESS_KEY_ID и AWS_SECRET_ACCESS_KEY."""
+    return boto3.client(
         "s3",
         endpoint_url=cfg.endpoint,
         region_name=cfg.region,
@@ -149,7 +146,13 @@ def make_storage(cfg: Config) -> LocalStorage | ObjectStorage:
             response_checksum_validation="when_required",
         ),
     )
-    return ObjectStorage(client, cfg.bucket, cfg.data["layers"]["raw"])
+
+
+def make_storage(cfg: Config) -> LocalStorage | ObjectStorage:
+    """Выбирает хранилище по профилю: локальная папка или бакет."""
+    if not cfg.uses_object_storage:
+        return LocalStorage(cfg.path("raw"))
+    return ObjectStorage(s3_client(cfg), cfg.bucket, cfg.data["layers"]["raw"])
 
 
 # --- Скачивание ---

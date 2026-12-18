@@ -10,6 +10,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from pyspark.sql import SparkSession
 
 
@@ -31,10 +33,18 @@ def size(spark: SparkSession, path: str) -> int:
     return file_system.getContentSummary(hadoop_path).getLength()
 
 
-def delete(spark: SparkSession, path: str) -> None:
-    """Удаляет файл. Если его нет, ничего не делает."""
+def delete(spark: SparkSession, path: str, recursive: bool = False) -> None:
+    """Удаляет файл, а с recursive=True — и каталог со всем содержимым. Если их нет, ничего
+    не делает."""
     file_system, hadoop_path = _locate(spark, path)
-    file_system.delete(hadoop_path, False)
+    file_system.delete(hadoop_path, recursive)
+
+
+def upload(spark: SparkSession, local_path: str, path: str) -> None:
+    """Копирует файл с диска машины, где работает драйвер, в хранилище (папку или бакет)."""
+    file_system, hadoop_path = _locate(spark, path)
+    source = spark.sparkContext._jvm.org.apache.hadoop.fs.Path(Path(local_path).resolve().as_uri())
+    file_system.copyFromLocalFile(False, True, source, hadoop_path)
 
 
 def read_text(spark: SparkSession, path: str) -> str:
