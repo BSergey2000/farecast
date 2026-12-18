@@ -8,8 +8,9 @@
   - берёт поездки в единой схеме вызовом read_trips из src/etl/ingest.py;
   - отбрасывает строки по правилам очистки и считает, сколько строк отброшено каждым правилом;
   - присоединяет к поездкам названия зон посадки и высадки (broadcast join со справочником);
-  - пишет processed/trips: Parquet со сжатием zstd, партиции по году и месяцу файла;
-  - замеряет, что даёт кеширование, и сравнивает zstd со snappy по размеру и времени записи;
+  - пишет processed/trips: Parquet с кодеком из parquet.compression (zstd), партиции по году
+    и месяцу файла;
+  - замеряет, что даёт кеширование, и сравнивает этот кодек со snappy по размеру и времени записи;
   - записывает отчёт о запуске в reports/transform.json.
 
 Шаг работает только с месяцами, которые проверил ingest: без его отчёта со статусом «ok»
@@ -51,7 +52,7 @@ from src.common.steps import (
     timed,
 )
 from src.etl.ingest import check_months, read_trips, require_utc
-from src.etl.schemas import PROCESSED_TRIPS_SCHEMA, ZONE_NAME_COLUMNS
+from src.etl.schemas import PROCESSED_TRIPS_SCHEMA, ZONE_NAME_COLUMNS, ZONES_SCHEMA
 
 REPORT_NAME = "transform"
 
@@ -208,7 +209,7 @@ def read_zones(spark: SparkSession, cfg: Config) -> DataFrame:
         raise StepError(
             f"нет справочника зон {cfg.zones_path}; сначала запустите python -m src.etl.ingest"
         )
-    return spark.read.parquet(cfg.zones_path)
+    return spark.read.schema(ZONES_SCHEMA).parquet(cfg.zones_path)
 
 
 def add_zone_names(trips: DataFrame, zones: DataFrame) -> DataFrame:

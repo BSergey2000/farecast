@@ -13,8 +13,6 @@ sa-key*.json
 # --- Данные и результаты прогонов (хранятся в Object Storage, не в git) ---
 data/
 spark-warehouse/
-metastore_db/
-derby.log
 *.parquet
 *.crc
 
@@ -25,7 +23,6 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 .ipynb_checkpoints/
-*.egg-info/
 
 # --- Редакторы и инструменты ---
 .idea/

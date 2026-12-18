@@ -44,12 +44,12 @@ DAG_FILE = PROJECT_ROOT / "dags" / "farecast_pipeline.py"
 DAGS_PREFIX = "dags"
 
 
-def build_archive(target: Path, root: Path = PROJECT_ROOT) -> list[str]:
+def build_archive(target: Path) -> list[str]:
     """Собирает архив с пакетом src: только исходники .py, без кеша интерпретатора."""
     sources = sorted(
-        path for path in (root / PACKAGE).rglob("*.py") if "__pycache__" not in path.parts
+        path for path in (PROJECT_ROOT / PACKAGE).rglob("*.py") if "__pycache__" not in path.parts
     )
-    names = [path.relative_to(root).as_posix() for path in sources]
+    names = [path.relative_to(PROJECT_ROOT).as_posix() for path in sources]
     with zipfile.ZipFile(target, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         for path, name in zip(sources, names):
             archive.write(path, name)
