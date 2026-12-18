@@ -43,8 +43,8 @@ from botocore.exceptions import BotoCoreError, ClientError
 from src.common.config import LAYERS, Config, add_common_args, load_config
 from src.etl.download import s3_client
 
-# Файлов загружается одновременно, и у каждого большого файла — частей одновременно. С 8 и 10
-# (по умолчанию в boto3) выходило до 80 соединений, и соединения обрывались посреди загрузки.
+# Сколько файлов загружается одновременно и сколько частей большого файла. Всего выходит
+# до 16 соединений, с ними выгрузка идёт без обрывов.
 WORKERS = 4
 PART_WORKERS = 4
 # Порог и размер части заданы явно: по ним же считается ETag больших файлов.

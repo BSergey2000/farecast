@@ -4,8 +4,9 @@
 boto3 (Yandex Object Storage). Spark на этом шаге не нужен.
 
 Куда складываются файлы, определяет профиль в конфиге:
-  - local   — папка data/raw на диске;
-  - cluster — бакет Object Storage, префикс raw/.
+  - local и local_full — папка data/raw на диске;
+  - local_dag          — папка data/dag/raw;
+  - cluster            — бакет Object Storage, префикс raw/.
 
 Подключение к Object Storage: boto3, endpoint https://storage.yandexcloud.net. Ключ сервисного
 аккаунта берётся из переменных окружения AWS_ACCESS_KEY_ID и AWS_SECRET_ACCESS_KEY (файл .env).
@@ -144,8 +145,8 @@ def s3_client(cfg: Config):
         config=BotoConfig(
             request_checksum_calculation="when_required",
             response_checksum_validation="when_required",
-            # Соединение иногда рвётся посреди загрузки части файла. По умолчанию boto3
-            # повторяет запрос 5 раз, на долгой выгрузке этого бывало мало.
+            # Соединение иногда рвётся посреди загрузки части файла, поэтому повторов больше,
+            # чем по умолчанию (5).
             retries={"mode": "standard", "max_attempts": 10},
         ),
     )

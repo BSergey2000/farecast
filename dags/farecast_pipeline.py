@@ -3,8 +3,7 @@
     create_cluster → etl → features → train → evaluate → delete_cluster
 
 Используемые библиотеки: Apache Airflow и провайдер apache-airflow-providers-yandex. Операторы
-берутся из airflow.providers.yandex.operators.dataproc: модуль yandexcloud_dataproc, который
-встречается в старых инструкциях, удалён в версии провайдера 4.0.0.
+берутся из airflow.providers.yandex.operators.dataproc.
 
 Кластер живёт только во время прогона. Удаление оформлено как teardown-задача: оно выполняется,
 даже если упал любой шаг, а сам прогон при этом остаётся помеченным как неудачный. Если не

@@ -2,9 +2,7 @@
 
 Используемые библиотеки: pyspark.
 
-Сессия создаётся в src/common/spark.py (create_spark). Где лежат данные — в локальной папке или
-в бакете Object Storage (s3a://, endpoint storage.yandexcloud.net), — определяет профиль
-в конфиге; код шага от этого не зависит.
+Сессию даёт create_spark из src/common/spark.py. Где лежат данные, задаёт профиль конфига.
 
 Признаки — только то, что известно в момент заказа: время и день недели, зоны посадки
 и высадки, расстояние, число пассажиров и способ оплаты. Суммы поездки, длительность и код
@@ -95,9 +93,9 @@ TABLE_SCHEMA = StructType(
 )
 
 
-def period(year_column: str = "year", month_column: str = "month"):
+def period():
     """Номер месяца для сравнения с границами: 2023-01 -> 202301."""
-    return F.col(year_column) * 100 + F.col(month_column)
+    return F.col("year") * 100 + F.col("month")
 
 
 def month_number(month: Month) -> int:

@@ -2,9 +2,7 @@
 
 Используемые библиотеки: pyspark.
 
-Сессия создаётся в src/common/spark.py (create_spark). Где лежат данные — в локальной папке или
-в бакете Object Storage (s3a://, endpoint storage.yandexcloud.net), — определяет профиль
-в конфиге; код шага от этого не зависит.
+Сессию даёт create_spark из src/common/spark.py. Где лежат данные, задаёт профиль конфига.
 
 Что делает шаг:
   - берёт поездки в единой схеме вызовом read_trips из src/etl/ingest.py;
@@ -78,8 +76,8 @@ AMOUNT_COLUMNS = (
 OUTLIER_COLUMNS = ("trip_distance", "duration_minutes", "total_amount")
 
 # Точность приближённого квантиля: ошибка ранга не больше этой доли числа строк. Для квантиля
-# 0.999 это диапазон 0.9989–0.9991. При 0.00001 промежуточные сводки на всём периоде
-# не помещались в 4 ГБ памяти.
+# 0.999 это диапазон 0.9989–0.9991. Более точному расчёту на всём периоде не хватает памяти
+# драйвера.
 QUANTILE_ERROR = 0.0001
 
 OUTPUT_COLUMNS = [field.name for field in PROCESSED_TRIPS_SCHEMA.fields]
